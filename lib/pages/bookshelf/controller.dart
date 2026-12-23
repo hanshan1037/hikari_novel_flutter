@@ -5,7 +5,6 @@ import 'package:hikari_novel_flutter/models/page_state.dart';
 import 'package:hikari_novel_flutter/service/api_service.dart';
 import 'package:hikari_novel_flutter/pages/main/controller.dart';
 
-import '../../common/database/database.dart';
 import '../../service/db_service.dart';
 
 class BookshelfController extends GetxController with GetTickerProviderStateMixin {
