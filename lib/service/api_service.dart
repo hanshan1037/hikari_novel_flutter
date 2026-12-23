@@ -26,9 +26,9 @@ class ApiService extends GetxService {
 
   Dio get dio => _client.dio;
 
-  void initCookie() => _client.initCookie();
+  Future<void> initCookie([String? cookie]) => _client.initCookie(cookie ?? LocalStorageService.instance.getCookie());
 
-  void deleteCookie() => _client.deleteCookie();
+  Future<void> deleteCookie() => _client.deleteCookie();
 
   Language get _language => LocalStorageService.instance.getLanguage();
 
@@ -279,8 +279,8 @@ class _ApiClient {
         ..interceptors.add(_CloudflareInterceptor())
         ..interceptors.add(CookieManager(_cookieJar));
 
-  void initCookie() {
-    final localCookie = LocalStorageService.instance.getCookie();
+  Future<void> initCookie(String? localCookie) async {
+    await deleteCookie();
     if (localCookie == null) return;
 
     final cookies = localCookie.split(';').map((e) => e.trim()).where((e) => e.contains('=')).map((e) {
@@ -288,11 +288,11 @@ class _ApiClient {
       return ckjar.Cookie(kv[0], kv.sublist(1).join('='));
     }).toList();
 
-    _cookieJar.saveFromResponse(Uri.parse(Wenku8Node.wwwWenku8Cc.node), cookies);
-    _cookieJar.saveFromResponse(Uri.parse(Wenku8Node.wwwWenku8Net.node), cookies);
+    await _cookieJar.saveFromResponse(Uri.parse(Wenku8Node.wwwWenku8Cc.node), cookies);
+    await _cookieJar.saveFromResponse(Uri.parse(Wenku8Node.wwwWenku8Net.node), cookies);
   }
 
-  void deleteCookie() => _cookieJar.deleteAll();
+  Future<void> deleteCookie() => _cookieJar.deleteAll();
 
   Future<Resource> getCommonData(String url) async {
     try {
@@ -334,8 +334,11 @@ class _ApiClient {
     if (response.statusCode != null && response.statusCode! >= 300 && response.statusCode! < 400) {
       final location = response.headers.value('location');
       if (location != null) {
-        final node = LocalStorageService.instance.getWenku8Node();
-        final redirectedResponse = await dio.get("${node.node}/$location");
+        final target = response.realUri.resolve(location);
+        if (!Wenku8Node.values.any((node) => target.origin == node.node)) {
+          throw const FormatException('文库重定向地址无效');
+        }
+        final redirectedResponse = await dio.getUri(target);
         return redirectedResponse.data;
       }
     }

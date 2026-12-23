@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -11,11 +9,8 @@ import 'package:hikari_novel_flutter/common/constants.dart';
 import 'package:hikari_novel_flutter/router/route_path.dart';
 import 'package:hikari_novel_flutter/service/api_service.dart';
 
-import '../../common/database/database.dart';
-import '../../models/resource.dart';
-import '../../parser/parser.dart';
-import '../../service/db_service.dart';
-import '../../service/local_storage_service.dart';
+import '../../widgets/state_page.dart';
+import 'session.dart';
 
 class LoginController extends GetxController {
   RxBool showLoading = true.obs;
@@ -26,7 +21,7 @@ class LoginController extends GetxController {
   final InAppWebViewSettings settings = InAppWebViewSettings(isInspectable: kDebugMode, userAgent: kUserAgent["User-Agent"], javaScriptEnabled: true);
   RxString currentUrl = "".obs;
 
-  Rx<PageState> pageState = PageState.success.obs;
+  final pageState = PageState.loading.obs;
   String errorMsg = "";
 
   String get url => "${ApiService.instance.wenku8Node.node}/login.php";
@@ -34,87 +29,49 @@ class LoginController extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    cookieManager.deleteAllCookies();
+    _prepareLogin();
+  }
+
+  Future<void> _prepareLogin() async {
+    try {
+      await cookieManager.deleteAllCookies().timeout(const Duration(seconds: 10));
+      if (!isClosed) pageState.value = PageState.success;
+    } catch (_) {
+      _showError('login_failed'.tr);
+    }
+  }
+
+  void _showError(String message) {
+    if (isClosed) return;
+    errorMsg = message;
+    pageState.value = PageState.error;
   }
 
   Future<void> saveCookie(WebUri uri) async {
     showLoading.value = false;
+    if (isClosed || pageState.value != PageState.success || !LoginSession.isWenkuPage(uri)) return;
 
-    //存储cookie
-    if (uri.toString().contains("wenku8") == true) {
-      final getCookie = await cookieManager.getCookies(url: uri);
+    try {
+      final cookies = await cookieManager.getCookies(url: uri);
+      // 登录和随后的网页跳转可能连续触发 onLoadStop。
+      if (isClosed || pageState.value != PageState.success) return;
+      final cookie = LoginSession.cookieFrom({for (final item in cookies) item.name: item.value?.toString()});
+      if (cookie == null) return;
 
-      bool hasCookie = ["jieqiUserInfo", "jieqiVisitInfo"].every(
-        (keyword) => getCookie.any((cookieItem) => cookieItem.name.contains(keyword)),
-      ); //getCookie.any((cookieItem) => cookieItem.name == "jieqiUserInfo");
-      if (hasCookie) {
-        String cookie = "jieqiUserInfo=${getCookie.firstWhere((cookieItem) => cookieItem.name == "jieqiUserInfo").value};";
-        cookie += "jieqiVisitInfo=${getCookie.firstWhere((cookieItem) => cookieItem.name == "jieqiVisitInfo").value}";
-        LocalStorageService.instance.setCookie(cookie);
-        ApiService.instance.initCookie();
-
-        try {
-          await _getUserInfo();
-          await _refreshBookshelf();
-        } catch (e) {
-          LocalStorageService.instance.setCookie(null); //清空cookie
-          ApiService.instance.deleteCookie();
-
-          final controller = inAppWebViewController;
-          if (controller != null) {
-            inAppWebViewController = null;
-            controller.dispose(); //销毁webview，停止加载网页
-          }
-
-          errorMsg = e.toString();
-          pageState.value = PageState.error;
-
-          return;
-        }
-
-        Get.offAllNamed(RoutePath.main);
+      pageState.value = PageState.loading;
+      final synced = await LoginSession.signIn(cookie);
+      if (isClosed) return;
+      Get.offAllNamed(RoutePath.main);
+      if (!synced) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final context = Get.context;
+          if (context != null && context.mounted) showSnackBar(message: 'login_shelf_failed'.tr, context: context);
+        });
       }
-    }
-  }
-
-  Future<void> _getUserInfo() async {
-    final data = await ApiService.instance.getUserInfo();
-    switch (data) {
-      case Success():
-        LocalStorageService.instance.setUserInfo(Parser.getUserInfo(data.data));
-      case Error():
-        {
-          throw data.error;
-        }
-    }
-  }
-
-  Future<void> _refreshBookshelf() async {
-    await DBService.instance.deleteAllBookshelf();
-
-    final futures = Iterable.generate(6, (index) async {
-      await _insertAll(index);
-    });
-    await Future.wait(futures);
-  }
-
-  Future<void> _insertAll(int index) async {
-    final result = await ApiService.instance.getBookshelf(classId: index);
-    switch (result) {
-      case Success():
-        {
-          final bookshelf = Parser.getBookshelf(result.data, index);
-          if (bookshelf.list.isNotEmpty) {
-            final insertData = bookshelf.list.map((e) {
-              return BookshelfEntityData(aid: e.aid, bid: e.bid, url: e.url, title: e.title, img: e.img, classId: bookshelf.classId.toString());
-            });
-            await DBService.instance.insertAllBookshelf(insertData);
-          }
-        }
-      case Error():
-        {
-          throw result.error;
-        }
+    } on FormatException catch (e) {
+      _showError(e.message);
+    } catch (_) {
+      _showError('login_failed'.tr);
     }
   }
 }

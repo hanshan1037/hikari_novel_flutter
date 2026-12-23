@@ -45,7 +45,12 @@ void main() async {
 
   _init();
   await Jiffy.setLocale(Util.getCurrentLocale().toString());
-  ApiService.instance.initCookie(); //初始化cookie
+  try {
+    await ApiService.instance.initCookie();
+  } on FormatException {
+    // 旧版本可能保存了 Cookie 不支持的原始字符，回到登录页重新验证。
+    await LocalStorageService.instance.setCookie(null);
+  }
 
   FlutterNativeSplash.remove();
 

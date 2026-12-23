@@ -380,45 +380,38 @@ class Parser {
   }
 
   static Bookshelf getBookshelf(String html, int classId) {
-    final document = parse(html);
-
-    final content = document.getElementById('content');
-    if (content == null) {
-      throw StateError('Element with id "content" not found');
+    final content = parse(html).getElementById('content');
+    if (content == null || content.querySelector('form[name="frmlogin"], input[type="password"]') != null) {
+      throw const FormatException('无法识别书架页面');
     }
 
-    final List<BookshelfNovelInfo> novels = [];
-    final rows = content.getElementsByTagName('tr');
-    for (final row in rows) {
-      if (row.attributes.containsKey('align')) continue;
-      final firstTd = row.getElementsByTagName('td').isNotEmpty ? row.getElementsByTagName('td')[0] : null;
-      if (firstTd != null && firstTd.classes.contains('foot')) continue;
+    final novels = <BookshelfNovelInfo>[];
+    for (final row in content.querySelectorAll('tr')) {
+      final cells = row.children.where((cell) => cell.localName == 'td').toList();
+      if (cells.length < 2 || cells.first.classes.contains('foot')) continue;
 
-      final bid = row.getElementsByTagName('td')[0].querySelector('input')?.attributes['value'] ?? '';
+      final link = cells[1].querySelector('a[href]');
+      final bookUrl = link?.attributes['href']?.trim() ?? '';
+      final query = Uri.tryParse(bookUrl)?.queryParameters;
+      final aid = query?['aid'] ?? '';
+      final bid = (cells.first.querySelector('input[value]')?.attributes['value'] ?? query?['bid'] ?? '').trim();
+      final title = link?.text.trim() ?? '';
+      if (bid.isEmpty || title.isEmpty || !RegExp(r'^[0-9]+$').hasMatch(aid)) continue;
 
-      final linkEl = row.getElementsByTagName('td')[1].querySelector('a');
-      final bookUrl = linkEl?.attributes['href'] ?? '';
-      final title = linkEl?.text.trim() ?? '';
+      final folder = aid.length <= 3 ? '0' : aid.substring(0, aid.length - 3);
+      final img = 'https://img.wenku8.com/image/$folder/$aid/${aid}s.jpg';
+      novels.add(BookshelfNovelInfo(bid: bid, aid: aid, url: bookUrl, title: title, img: img));
+    }
 
-      final aidStart = bookUrl.indexOf('aid=') + 4;
-      final aidEnd = bookUrl.indexOf('&', aidStart);
-      final aid = aidStart >= 4 && aidEnd > aidStart ? bookUrl.substring(aidStart, aidEnd) : '';
-
-      String imgUrl;
-      if (aid.length <= 3) {
-        imgUrl = 'https://img.wenku8.com/image/0/$aid/${aid}s.jpg';
-      } else {
-        imgUrl = 'https://img.wenku8.com/image/${aid[0]}/$aid/${aid}s.jpg';
+    // 登录页、错误页和不完整的条目不能作为空书架写回本地。
+    if (novels.isEmpty) {
+      final hasEntries = content.querySelector('input[name="checkid[]"], a[href*="readbookcase.php"]') != null;
+      final shelfForm = content.querySelector('form[action*="bookcase.php"], select[name="classlist"], select[name="newclassid"]');
+      final heading = content.querySelector('.gridtop')?.text ?? '';
+      if (hasEntries || (shelfForm == null && !RegExp('书架|書架').hasMatch(heading))) {
+        throw const FormatException('无法识别书架内容');
       }
-
-      novels.add(BookshelfNovelInfo(bid: bid, aid: aid, url: bookUrl, title: title, img: imgUrl));
     }
-
-    final gridtop = content.querySelector('div.gridtop')?.text.trim() ?? '';
-    var shelfTitle = gridtop.length > 4 ? gridtop.substring(4) : gridtop;
-    shelfTitle = shelfTitle.split('。').first.trim();
-    shelfTitle = shelfTitle.length > 3 ? shelfTitle.substring(3) : shelfTitle;
-
     return Bookshelf(list: novels, classId: classId.toString());
   }
 
@@ -433,35 +426,63 @@ class Parser {
   }
 
   static UserInfo getUserInfo(String html) {
-    Document document = parse(html);
-    Element content = document.getElementById('content')!;
-    Element tbody = content.querySelector('tbody')!;
-    List<Element> rows = tbody.querySelectorAll('tr');
-    Element row0 = rows[0];
-    String avatar = row0.querySelectorAll('td')[2].querySelector('img')!.attributes['src']!.replaceAll("https", "http");
-    String userID = row0.querySelectorAll('td')[1].text.trim();
-    String userName = rows[2].querySelectorAll('td')[1].text.trim();
-    String userLevel = rows[4].querySelectorAll('td')[1].text.trim();
-    String email = rows[7].querySelector('a')!.text.trim();
-    String signUpDate = rows[12].querySelectorAll('td')[1].text.trim();
-    String contribution = rows[13].querySelectorAll('td')[1].text.trim();
-    String experience = rows[14].querySelectorAll('td')[1].text.trim();
-    String score = rows[15].querySelectorAll('td')[1].text.trim();
-    String maxBookcase = rows[18].querySelectorAll('td')[1].text.trim();
-    String maxRecommend = rows[19].querySelectorAll('td')[1].text.trim();
-    return UserInfo(
-      avatar: avatar,
-      uid: userID,
-      username: userName,
-      userLevel: userLevel,
-      email: email,
-      registerDate: signUpDate,
-      contribution: contribution,
-      experience: experience,
-      point: score,
-      maxBookshelfNum: maxBookcase,
-      maxRecommendNum: maxRecommend,
-    );
+    final document = parse(html);
+    final root = document.getElementById('content') ?? document.body;
+    if (root == null || root.querySelector('form[name="frmlogin"], input[type="password"]') != null) {
+      throw FormatException('login_expired'.tr);
+    }
+    final error = root.querySelector('.blockcontent')?.text ?? '';
+    if (RegExp(r'未登录|未登入|没有登录|沒有登錄|尚未登|请先登录|請先登').hasMatch(error)) {
+      throw FormatException('login_expired'.tr);
+    }
+
+    // 站点会根据账号隐藏部分资料行，按同一张表内的字段名读取，避免错位。
+    for (final table in root.querySelectorAll('table')) {
+      final fields = <String, String>{};
+      final values = <String>[];
+      for (final row in table.querySelectorAll('tr')) {
+        if (row.parent != table && row.parent?.parent != table) continue;
+        final cells = row.children.where((e) => e.localName == 'td' || e.localName == 'th').toList();
+        final value = cells.length >= 2 ? cells[1].text.trim() : '';
+        values.add(value);
+        if (cells.length < 2 || value.isEmpty) continue;
+        final label = cells.first.text.replaceAll(RegExp(r'[\s:：]'), '').toLowerCase();
+        fields[label] = value;
+      }
+
+      // 兼容旧版 20 行的资料表。精简版绝不按行号猜测资料。
+      final legacy = values.length >= 20 &&
+          RegExp(r'^[1-9]\d*$').hasMatch(values.first) &&
+          fields.keys.any((label) => RegExp('用户|用戶|昵称|暱稱|會員|会员|註冊|注册|uid|email').hasMatch(label));
+      String field(List<String> labels, int index) {
+        for (final label in labels) {
+          final value = fields[label];
+          if (value != null) return value;
+        }
+        return legacy ? values[index] : '';
+      }
+
+      final uid = field(['用户id', '用戶id', '使用者id', '用户编号', '用戶編號', 'uid', 'id'], 0);
+      final name = field(['昵称', '暱稱', '昵稱', '用户名', '用戶名', '使用者名稱', '帐号', '帳號'], 2);
+      if (!RegExp(r'^[1-9]\d*$').hasMatch(uid) || name.isEmpty) continue;
+
+      final src = table.querySelector('img[src]')?.attributes['src'] ?? '';
+      final avatar = Uri.tryParse(ImageUrlHelper.normalize(src));
+      return UserInfo(
+        avatar: avatar != null && avatar.scheme == 'https' && avatar.host.isNotEmpty ? avatar.toString() : '',
+        uid: uid,
+        username: name,
+        userLevel: field(['等级', '等級', '用户等级', '用戶等級', '会员等级', '會員等級'], 4),
+        email: field(['email', 'e-mail', '电子邮箱', '電子郵箱', '邮箱', '郵箱', '電子郵件'], 7),
+        registerDate: field(['注册日期', '註冊日期', '注册时间', '註冊時間'], 12),
+        contribution: field(['贡献值', '貢獻值', '贡献', '貢獻'], 13),
+        experience: field(['经验值', '經驗值', '经验', '經驗'], 14),
+        point: field(['现有积分', '現有積分', '积分', '積分', '当前积分', '當前積分'], 15),
+        maxBookshelfNum: field(['书架最大收藏量', '書架最大收藏量', '书架容量', '書架容量'], 18),
+        maxRecommendNum: field(['每天允许推荐次数', '每天允許推薦次數', '每天推荐次数', '每天推薦次數'], 19),
+      );
+    }
+    throw FormatException('profile_unavailable'.tr);
   }
 
   static bool isError(String html) {

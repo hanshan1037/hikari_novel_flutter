@@ -16,96 +16,77 @@ class LoginPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(
-      () => Scaffold(
-        appBar: AppBar(
-          titleSpacing: 0,
-          leading: CloseButton(onPressed: Get.back),
-          title: Obx(() => Text(controller.currentUrl.value)),
-          actions: controller.pageState.value == PageState.success
-              ? [
-                  IconButton(
-                    onPressed: () async {
-                      if (await controller.inAppWebViewController?.canGoBack() == true) {
-                        controller.inAppWebViewController?.goBack();
-                      }
-                    },
-                    icon: Icon(Icons.arrow_upward),
-                    tooltip: "back_to_previous_web_page".tr,
-                  ),
-                  IconButton(onPressed: () => controller.inAppWebViewController?.reload(), icon: Icon(Icons.refresh), tooltip: "refresh_web_page".tr),
-                ]
-              : [],
-        ),
-        body: Stack(
-          children: [
-            Obx(
-              () => Offstage(
-                offstage: controller.pageState.value != PageState.success,
-                child: Column(
-                  children: [
-                    Obx(
-                      () => AnimatedContainer(
-                        curve: Curves.easeInOut,
-                        duration: const Duration(milliseconds: 350),
-                        height: controller.showLoading.value ? 4 : 0,
-                        child: LinearProgressIndicator(key: ValueKey(controller.loadingProgress), value: controller.loadingProgress / 100),
-                      ),
+      () => PopScope(
+        canPop: controller.pageState.value != PageState.loading,
+        child: Scaffold(
+          appBar: AppBar(
+            titleSpacing: 0,
+            automaticallyImplyLeading: false,
+            leading: controller.pageState.value == PageState.loading ? null : CloseButton(onPressed: Get.back),
+            title: Obx(() => Text(controller.currentUrl.value)),
+            actions: controller.pageState.value == PageState.success
+                ? [
+                    IconButton(
+                      onPressed: () async {
+                        if (await controller.inAppWebViewController?.canGoBack() == true) {
+                          controller.inAppWebViewController?.goBack();
+                        }
+                      },
+                      icon: Icon(Icons.arrow_upward),
+                      tooltip: "back_to_previous_web_page".tr,
                     ),
-                    Expanded(
-                      child: SafeArea(
-                        child: InAppWebView(
-                          key: controller.webViewKey,
-                          webViewEnvironment: webViewEnvironment,
-                          initialUrlRequest: URLRequest(url: WebUri(controller.url)),
-                          initialSettings: controller.settings,
-                          onWebViewCreated: (webController) {
-                            controller.inAppWebViewController = webController;
-                          },
-                          onLoadStart: (webController, webUri) {
-                            controller.currentUrl.value = webUri.toString();
-                          },
-                          onLoadStop: (webController, webUri) async {
-                            if (webUri != null) {
-                              controller.saveCookie(webUri);
-                            }
-
-                            if (webUri.toString() == controller.url) {
-                              await webController.evaluateJavascript(
-                                //去掉<浏览器进程>选项，防止获取到临时cookie
-                                source: """
-                                  var select = document.querySelector('select[name="usecookie"]');
-                                  if (select) {
-                                    for (var i = 0; i < select.options.length; i++) {
-                                      if (select.options[i].value === "0") {
-                                        select.remove(i);
-                                        break;
-                                      }
-                                    }
-                                  }
-                                """,
-                              );
-                            }
-                          },
-                          onProgressChanged: (webController, progress) {
-                            controller.showLoading.value = progress != 100;
-                            controller.loadingProgress.value = progress;
-                          },
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Obx(
-              () => Offstage(
-                offstage: controller.pageState.value != PageState.error,
-                child: ErrorMessage(msg: controller.errorMsg, action: () => Get.offAllNamed(RoutePath.welcome), buttonText: "re_login".tr),
-              ),
-            ),
-          ],
+                    IconButton(onPressed: () => controller.inAppWebViewController?.reload(), icon: Icon(Icons.refresh), tooltip: "refresh_web_page".tr),
+                  ]
+                : [],
+          ),
+          body: switch (controller.pageState.value) {
+            PageState.error => ErrorMessage(msg: controller.errorMsg, action: () => Get.offAllNamed(RoutePath.welcome), buttonText: "re_login".tr),
+            PageState.success => _webView(),
+            _ => const LoadingPage(),
+          },
         ),
       ),
+    );
+  }
+
+  Widget _webView() {
+    return Column(
+      children: [
+        Obx(
+          () => AnimatedContainer(
+            curve: Curves.easeInOut,
+            duration: const Duration(milliseconds: 350),
+            height: controller.showLoading.value ? 4 : 0,
+            child: LinearProgressIndicator(value: controller.loadingProgress.value / 100),
+          ),
+        ),
+        Expanded(
+          child: SafeArea(
+            child: InAppWebView(
+              key: controller.webViewKey,
+              webViewEnvironment: webViewEnvironment,
+              initialUrlRequest: URLRequest(url: WebUri(controller.url)),
+              initialSettings: controller.settings,
+              onWebViewCreated: (webController) => controller.inAppWebViewController = webController,
+              onLoadStart: (_, webUri) => controller.currentUrl.value = webUri?.toString() ?? '',
+              onLoadStop: (webController, webUri) async {
+                if (webUri == null) return;
+                if (webUri.toString() == controller.url) {
+                  // 移除仅在浏览器进程内有效的登录选项。
+                  await webController.evaluateJavascript(
+                    source: """document.querySelector('select[name="usecookie"] option[value="0"]')?.remove();""",
+                  );
+                }
+                await controller.saveCookie(webUri);
+              },
+              onProgressChanged: (_, progress) {
+                controller.showLoading.value = progress != 100;
+                controller.loadingProgress.value = progress;
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

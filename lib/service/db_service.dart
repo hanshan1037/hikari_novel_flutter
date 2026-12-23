@@ -1,21 +1,45 @@
 import 'package:get/get.dart';
 
 import '../common/database/database.dart';
+import '../parser/parser.dart';
+import 'api_service.dart';
 
 class DBService extends GetxService {
   static DBService get instance => Get.find<DBService>();
 
   late final AppDatabase _db;
 
-  void init() {
-    _db = AppDatabase();
+  void init([AppDatabase? database]) {
+    _db = database ?? AppDatabase();
   }
-
-  Future<void> insertAllBookshelf(Iterable<BookshelfEntityData> data) => _db.insertAllBookshelf(data);
 
   Future<void> deleteAllBookshelf() => _db.deleteAllBookshelf();
 
-  Future<void> deleteDefaultBookshelf() => _db.deleteDefaultBookshelf();
+  Future<void> syncBookshelves({bool defaultOnly = false}) async {
+    // 全部页面都通过校验后再替换缓存，避免一页失败就丢失整个书架。
+    final shelves = await Future.wait(
+      List.generate(defaultOnly ? 1 : 6, (index) async {
+        final result = await ApiService.instance.getBookshelf(classId: index).timeout(const Duration(seconds: 30));
+        final html = result.data;
+        if (html is! String) throw StateError('书架请求失败');
+        return Parser.getBookshelf(html, index);
+      }),
+    );
+
+    final entries = [
+      for (final shelf in shelves)
+        for (final book in shelf.list)
+          BookshelfEntityData(aid: book.aid, bid: book.bid, url: book.url, title: book.title, img: book.img, classId: shelf.classId),
+    ];
+    await _db.transaction(() async {
+      if (defaultOnly) {
+        await _db.deleteDefaultBookshelf();
+      } else {
+        await _db.deleteAllBookshelf();
+      }
+      if (entries.isNotEmpty) await _db.insertAllBookshelf(entries);
+    });
+  }
 
   Stream<List<BookshelfEntityData>> getBookshelfByClassId(String classId) => _db.getBookshelfByClassId(classId);
 

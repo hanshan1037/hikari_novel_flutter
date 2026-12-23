@@ -17,17 +17,28 @@ class UserInfoController extends GetxController {
     super.onReady();
 
     userInfo.value = LocalStorageService.instance.getUserInfo();
-    pageState.value = PageState.success;
+    if (userInfo.value == null) {
+      getPage();
+    } else {
+      pageState.value = PageState.success;
+    }
   }
 
   void getPage() async {
+    pageState.value = PageState.loading;
     final data = await ApiService.instance.getUserInfo();
     switch (data) {
       case Success():
         {
-          userInfo.value = Parser.getUserInfo(data.data);
-          LocalStorageService.instance.setUserInfo(userInfo.value!);
-          pageState.value = PageState.success;
+          try {
+            final info = Parser.getUserInfo(data.data);
+            await LocalStorageService.instance.setUserInfo(info);
+            userInfo.value = info;
+            pageState.value = PageState.success;
+          } on FormatException catch (e) {
+            errorMsg = e.message;
+            pageState.value = PageState.error;
+          }
         }
       case Error():
         {

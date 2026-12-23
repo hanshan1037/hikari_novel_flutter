@@ -31,6 +31,7 @@ class MyPage extends StatelessWidget {
   }
 
   Widget _buildUserInfoCard(BuildContext context) {
+    final avatar = controller.userInfo.value?.avatar ?? "";
     return Card.outlined(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kCardBorderRadius)),
       clipBehavior: Clip.hardEdge,
@@ -43,9 +44,9 @@ class MyPage extends StatelessWidget {
               height: 80,
               child: Padding(
                 padding: const EdgeInsets.all(10),
-                child: controller.userInfo.value == null
+                child: avatar.isEmpty
                     ? const CircleAvatar()
-                    : CircleAvatar(backgroundImage: CachedNetworkImageProvider(controller.userInfo.value!.avatar, headers: kUserAgent)),
+                    : CircleAvatar(backgroundImage: CachedNetworkImageProvider(avatar, headers: kUserAgent)),
               ),
             ),
             const SizedBox(width: 2),

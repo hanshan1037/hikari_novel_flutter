@@ -71,11 +71,11 @@ class LocalStorageService extends GetxService {
     _reader = await Hive.openBox("reader");
   }
 
-  void setCookie(String? value) => _loginInfo.put(kCookie, value);
+  Future<void> setCookie(String? value) => _loginInfo.put(kCookie, value);
 
   String? getCookie() => _loginInfo.get(kCookie);
 
-  void setUserInfo(UserInfo value) => _setting.put(kUserInfo, value);
+  Future<void> setUserInfo(UserInfo value) => _setting.put(kUserInfo, value);
 
   UserInfo? getUserInfo() => _setting.get(kUserInfo);
 

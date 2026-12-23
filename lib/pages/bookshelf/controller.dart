@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/models/bookshelf.dart';
 import 'package:hikari_novel_flutter/models/page_state.dart';
-import 'package:hikari_novel_flutter/models/resource.dart';
 import 'package:hikari_novel_flutter/service/api_service.dart';
-import 'package:hikari_novel_flutter/parser/parser.dart';
 import 'package:hikari_novel_flutter/pages/main/controller.dart';
 
 import '../../common/database/database.dart';
@@ -27,39 +25,15 @@ class BookshelfController extends GetxController with GetTickerProviderStateMixi
   }
 
   Future<void> refreshDefaultBookshelf() async {
-    await DBService.instance.deleteDefaultBookshelf();
-    await _insertAll(0);
+    await refreshBookshelf(defaultOnly: true);
   }
 
-  Future<String> refreshBookshelf() async {
-    await DBService.instance.deleteAllBookshelf();
-
-    final futures = Iterable.generate(6, (index) async {
-      final result = await _insertAll(index);
-      if (!result) return "update_failed".tr;
-    });
-    await Future.wait(futures);
-    return "update_successfully".tr;
-  }
-
-  Future<bool> _insertAll(int index) async {
-    final result = await ApiService.instance.getBookshelf(classId: index);
-    switch (result) {
-      case Success():
-        {
-          final bookshelf = Parser.getBookshelf(result.data, index);
-          if (bookshelf.list.isNotEmpty) {
-            final insertData = bookshelf.list.map((e) {
-              return BookshelfEntityData(aid: e.aid, bid: e.bid, url: e.url, title: e.title, img: e.img, classId: bookshelf.classId.toString());
-            });
-            await DBService.instance.insertAllBookshelf(insertData);
-          }
-          return true;
-        }
-      case Error():
-        {
-          return false;
-        }
+  Future<String> refreshBookshelf({bool defaultOnly = false}) async {
+    try {
+      await DBService.instance.syncBookshelves(defaultOnly: defaultOnly);
+      return "update_successfully".tr;
+    } catch (_) {
+      return "update_failed".tr;
     }
   }
 }
