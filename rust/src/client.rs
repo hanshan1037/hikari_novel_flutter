@@ -69,6 +69,20 @@ fn default_headers() -> HeaderMap {
     headers
 }
 
+fn detect_platform() -> Platform {
+    if cfg!(target_os = "android") {
+        Platform::Android
+    } else if cfg!(target_os = "ios") {
+        Platform::IOS
+    } else if cfg!(target_os = "windows") {
+        Platform::Windows
+    } else if cfg!(target_os = "linux") {
+        Platform::Linux
+    } else {
+        Platform::MacOS
+    }
+}
+
 fn build_client(store: Arc<MemoryCookieStore>, follow_redirects: bool) -> Client {
     // emulation 会覆盖已有的 TLS/HTTP2/默认头，必须放在其它配置之前。
     // wreq 默认会跟随重定向；不跟随的客户端要显式关掉。
@@ -76,7 +90,7 @@ fn build_client(store: Arc<MemoryCookieStore>, follow_redirects: bool) -> Client
         .emulation(
             Emulation::builder()
                 .profile(Profile::Chrome136)
-                .platform(Platform::MacOS)
+                .platform(detect_platform())
                 .build(),
         )
         .cookie_provider(store)

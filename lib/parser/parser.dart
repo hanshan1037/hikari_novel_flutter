@@ -433,35 +433,63 @@ class Parser {
   }
 
   static UserInfo getUserInfo(String html) {
-    Document document = parse(html);
-    Element content = document.getElementById('content')!;
-    Element tbody = content.querySelector('tbody')!;
-    List<Element> rows = tbody.querySelectorAll('tr');
-    Element row0 = rows[0];
-    String avatar = row0.querySelectorAll('td')[2].querySelector('img')!.attributes['src']!.replaceAll("https", "http");
-    String userID = row0.querySelectorAll('td')[1].text.trim();
-    String userName = rows[2].querySelectorAll('td')[1].text.trim();
-    String userLevel = rows[4].querySelectorAll('td')[1].text.trim();
-    String email = rows[7].querySelector('a')!.text.trim();
-    String signUpDate = rows[12].querySelectorAll('td')[1].text.trim();
-    String contribution = rows[13].querySelectorAll('td')[1].text.trim();
-    String experience = rows[14].querySelectorAll('td')[1].text.trim();
-    String score = rows[15].querySelectorAll('td')[1].text.trim();
-    String maxBookcase = rows[18].querySelectorAll('td')[1].text.trim();
-    String maxRecommend = rows[19].querySelectorAll('td')[1].text.trim();
-    return UserInfo(
-      avatar: avatar,
-      uid: userID,
-      username: userName,
-      userLevel: userLevel,
-      email: email,
-      registerDate: signUpDate,
-      contribution: contribution,
-      experience: experience,
-      point: score,
-      maxBookshelfNum: maxBookcase,
-      maxRecommendNum: maxRecommend,
-    );
+    final document = parse(html);
+    final root = document.getElementById('content') ?? document.body;
+    if (root == null || root.querySelector('form[name="frmlogin"], input[type="password"]') != null) {
+      throw FormatException('login_expired'.tr);
+    }
+    final error = root.querySelector('.blockcontent')?.text ?? '';
+    if (RegExp(r'未登录|未登入|没有登录|沒有登錄|尚未登|请先登录|請先登').hasMatch(error)) {
+      throw FormatException('login_expired'.tr);
+    }
+
+    // 站点会根据账号隐藏部分资料行，按同一张表内的字段名读取，避免错位。
+    for (final table in root.querySelectorAll('table')) {
+      final fields = <String, String>{};
+      final values = <String>[];
+      for (final row in table.querySelectorAll('tr')) {
+        if (row.parent != table && row.parent?.parent != table) continue;
+        final cells = row.children.where((e) => e.localName == 'td' || e.localName == 'th').toList();
+        final value = cells.length >= 2 ? cells[1].text.trim() : '';
+        values.add(value);
+        if (cells.length < 2 || value.isEmpty) continue;
+        final label = cells.first.text.replaceAll(RegExp(r'[\s:：]'), '').toLowerCase();
+        fields[label] = value;
+      }
+
+      // 兼容旧版 20 行的资料表。精简版绝不按行号猜测资料。
+      final legacy = values.length >= 20 &&
+          RegExp(r'^[1-9]\d*$').hasMatch(values.first) &&
+          fields.keys.any((label) => RegExp('用户|用戶|昵称|暱稱|會員|会员|註冊|注册|uid|email').hasMatch(label));
+      String field(List<String> labels, int index) {
+        for (final label in labels) {
+          final value = fields[label];
+          if (value != null) return value;
+        }
+        return legacy ? values[index] : '';
+      }
+
+      final uid = field(['用户id', '用戶id', '使用者id', '用户编号', '用戶編號', 'uid', 'id'], 0);
+      final name = field(['昵称', '暱稱', '昵稱', '用户名', '用戶名', '使用者名稱', '帐号', '帳號'], 2);
+      if (!RegExp(r'^[1-9]\d*$').hasMatch(uid) || name.isEmpty) continue;
+
+      final src = table.querySelector('img[src]')?.attributes['src'] ?? '';
+      final avatar = Uri.tryParse(ImageUrlHelper.normalize(src));
+      return UserInfo(
+        avatar: avatar != null && avatar.scheme == 'https' && avatar.host.isNotEmpty ? avatar.toString() : '',
+        uid: uid,
+        username: name,
+        userLevel: field(['等级', '等級', '用户等级', '用戶等級', '会员等级', '會員等級'], 4),
+        email: field(['email', 'e-mail', '电子邮箱', '電子郵箱', '邮箱', '郵箱', '電子郵件'], 7),
+        registerDate: field(['注册日期', '註冊日期', '注册时间', '註冊時間'], 12),
+        contribution: field(['贡献值', '貢獻值', '贡献', '貢獻'], 13),
+        experience: field(['经验值', '經驗值', '经验', '經驗'], 14),
+        point: field(['现有积分', '現有積分', '积分', '積分', '当前积分', '當前積分'], 15),
+        maxBookshelfNum: field(['书架最大收藏量', '書架最大收藏量', '书架容量', '書架容量'], 18),
+        maxRecommendNum: field(['每天允许推荐次数', '每天允許推薦次數', '每天推荐次数', '每天推薦次數'], 19),
+      );
+    }
+    throw FormatException('profile_unavailable'.tr);
   }
 
   static bool isError(String html) {

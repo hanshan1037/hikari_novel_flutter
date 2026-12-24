@@ -122,6 +122,8 @@ class LoginController extends GetxController {
         raw.contains(cloudflare429ExceptionMessage)) {
       return raw;
     }
+    if (raw.contains("login_expired".tr)) return "login_expired".tr;
+    if (raw.contains("profile_unavailable".tr)) return "profile_unavailable".tr;
     const phrases = [
       "用户不存在",
       "密码错误",
