@@ -155,6 +155,8 @@ class AndroidEnvironment {
         Platform.environment['BINDGEN_EXTRA_CLANG_ARGS'] ?? '';
     final bindgenArgs = [
       if (existingBindgenArgs.isNotEmpty) existingBindgenArgs,
+      // btls-sys 的 bindgen 只传 --sysroot，缺 --target 时 bionic 头无法解析 int32_t。
+      targetArg,
       '-I"$clangBuiltinInclude"',
     ].join(' ');
 
