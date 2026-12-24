@@ -150,14 +150,12 @@ class AndroidEnvironment {
     final toolTempDir =
         Platform.environment['CARGOKIT_TOOL_TEMP_DIR'] ?? targetTempDir;
 
-    final clangBuiltinInclude = _clangBuiltinInclude(toolchainPath);
     final existingBindgenArgs =
         Platform.environment['BINDGEN_EXTRA_CLANG_ARGS'] ?? '';
     final bindgenArgs = [
       if (existingBindgenArgs.isNotEmpty) existingBindgenArgs,
       // btls-sys 的 bindgen 只传 --sysroot，缺 --target 时 bionic 头无法解析 int32_t。
       targetArg,
-      '-I"$clangBuiltinInclude"',
     ].join(' ');
 
     return {
@@ -179,26 +177,8 @@ class AndroidEnvironment {
       // cmake 0.1 defaults to the Visual Studio generator on Windows, and
       // MSBuild then compiles with the NDK bundled by Visual Studio.
       'CMAKE_GENERATOR': 'Ninja',
-      // btls-sys points bindgen at the NDK sysroot, which does not contain
-      // clang builtin headers such as stddef.h.
       'BINDGEN_EXTRA_CLANG_ARGS': bindgenArgs,
     };
-  }
-
-  /// `lib/clang/<version>/include` next to [toolchainBin].
-  String _clangBuiltinInclude(String toolchainBin) {
-    final clangLib = path.join(path.dirname(toolchainBin), 'lib', 'clang');
-    final includes = Directory(clangLib)
-        .listSync()
-        .whereType<Directory>()
-        .map((dir) => path.join(dir.path, 'include'))
-        .where((dir) => File(path.join(dir, 'stddef.h')).existsSync())
-        .toList();
-    if (includes.isEmpty) {
-      throw Exception('Failed to find clang builtin headers in $clangLib');
-    }
-    includes.sort();
-    return includes.last;
   }
 
   // Workaround for libgcc missing in NDK23, inspired by cargo-ndk
